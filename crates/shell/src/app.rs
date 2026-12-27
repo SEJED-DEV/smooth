@@ -1635,7 +1635,7 @@ impl App {
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
+            if (!self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none()) && what != What::Calendar {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
@@ -1705,7 +1705,7 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
-            What::Home => {
+            What::Home | What::Calendar => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
             }

@@ -251,7 +251,7 @@ fn timer(ui: &mut Ui, r: Rect) {
     ui.spot(a, tr("Set a timer"), 10.0, Act::Field(Field::Timer)).role = Role::Field;
     ui.p.icon(g::TIMER, a.cut_left(20.0), 15.0, c.dim);
     a.cut_left(6.0);
-    ui.edit(a, Field::Timer, tr("Timer: 1h 30…"), 13.0);
+    ui.edit(a, Field::Timer, tr("Timer: 1h 30â€¦"), 13.0);
 }
 
 fn rows(st: &State, t: Tab) -> usize {
@@ -351,7 +351,7 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
-fn calendar(ui: &mut Ui, mut a: Rect) {
+pub fn calendar(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
@@ -428,4 +428,15 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     a.cut_top(8.0);
     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
     ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+}
+
+// Standalone calendar panel, sharing Home's existing calendar and date state.
+pub fn calendar_panel_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let height = PAD + 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+    (W, height.min(ctx.h - 24.0))
+}
+
+pub fn calendar_panel_draw(ui: &mut Ui) {
+    let area = ui.p.area().inset(PAD, PAD);
+    calendar(ui, area);
 }

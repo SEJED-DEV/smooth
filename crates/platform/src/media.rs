@@ -60,6 +60,8 @@ pub enum Cmd {
     Changed,
     /// Title or cover changed.
     Song,
+    /// Retry a missing media thumbnail.
+    CoverRetry,
     Toggle,
     Next,
     Prev,
@@ -241,6 +243,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         let mut watch: Option<Watch> = None;
         let mut picked: Option<String> = None;
         let mut song = (String::new(), String::new(), None);
+        let mut cover_attempts = 0u8;
         let mut last: Option<Track> = None;
         let mut cmd = Cmd::Sessions;
         let mut transports = Vec::new();
@@ -293,7 +296,11 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     Cmd::Seek(t) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ()),
                     _ => Ok(()),
                 };
-                if cmd == Cmd::Song {
+                if matches!(cmd, Cmd::Song | Cmd::CoverRetry) {
+                    if cmd == Cmd::Song {
+                        cover_attempts = 0;
+                    }
+                    cover_attempts = cover_attempts.saturating_add(1);
                     if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) {
                         let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
                         let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
@@ -313,9 +320,11 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 last = now.clone();
                 post(now);
             }
-            cmd = match rx.recv() {
+            cmd = match rx.recv_timeout(std::time::Duration::from_secs(2)) {
                 Ok(c) => c,
-                Err(_) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if watch.is_some() && !song.0.is_empty() && song.2.is_none() && cover_attempts < 5 => Cmd::CoverRetry,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Cmd::Changed,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             };
             // Players announce every change several times over.
             while cmd == Cmd::Changed {
