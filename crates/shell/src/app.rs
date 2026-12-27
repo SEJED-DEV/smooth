@@ -923,6 +923,11 @@ impl App {
                 self.dirty |= topic::PLAYERS;
             }
             Msg::Track(t) => {
+                let changed = match (&st.track, &t) {
+                    (Some(a), Some(b)) => a.app != b.app || a.title != b.title || a.artist != b.artist,
+                    (None, None) => false,
+                    _ => true,
+                };
                 let new = t.as_ref().and_then(|t| t.cover.clone());
                 match new {
                     Some(p) => {
@@ -934,6 +939,42 @@ impl App {
                     None => st.cover = None,
                 }
                 st.track = t;
+                if changed {
+                    st.lyrics = None;
+                    if st.cfg.home.lyrics {
+                        if let Some((title, artist, duration)) = st.track.as_ref()
+                            .filter(|t| !t.title.trim().is_empty() && !t.artist.trim().is_empty())
+                            .map(|t| (t.title.clone(), t.artist.clone(), t.duration))
+                        {
+                            st.lyrics_status = LyricsStatus::Loading;
+                            jobs::lyrics(&self.link, title, artist, duration);
+                        } else {
+                            st.lyrics_status = LyricsStatus::Missing;
+                        }
+                    } else {
+                        st.lyrics_status = LyricsStatus::Off;
+                    }
+                }
+                self.dirty |= topic::MEDIA;
+            }
+            Msg::Lyrics(title, artist, result) => {
+                if !st.cfg.home.lyrics || !st.track.as_ref().is_some_and(|t| t.title == title && t.artist == artist) {
+                    return;
+                }
+                match result {
+                    Ok(Some(lyrics)) => {
+                        st.lyrics = Some(lyrics);
+                        st.lyrics_status = LyricsStatus::Ready;
+                    }
+                    Ok(None) => {
+                        st.lyrics = None;
+                        st.lyrics_status = LyricsStatus::Missing;
+                    }
+                    Err(_) => {
+                        st.lyrics = None;
+                        st.lyrics_status = LyricsStatus::Failed;
+                    }
+                }
                 self.dirty |= topic::MEDIA;
             }
             Msg::Levels(v) => {
