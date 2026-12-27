@@ -43,6 +43,9 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let mut y = PAD + 50.0 + 12.0;
     if h.media && st.track.is_some() {
         y += 116.0 + 10.0;
+        if h.lyrics {
+            y += 66.0 + 8.0;
+        }
     }
     if h.timer {
         y += 52.0 + 10.0;
@@ -81,6 +84,10 @@ pub fn draw(ui: &mut Ui) {
     if h.media && st.track.is_some() {
         media(ui, a.cut_top(116.0));
         a.cut_top(10.0);
+        if h.lyrics {
+            lyrics(ui, a.cut_top(66.0));
+            a.cut_top(8.0);
+        }
     }
     if h.timer {
         timer(ui, a.cut_top(52.0));
@@ -125,6 +132,38 @@ pub fn draw(ui: &mut Ui) {
     }
     if h.calendar {
         calendar(ui, a);
+    }
+}
+
+fn lyrics(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    ui.card(r);
+    let a = r.inset(12.0, 7.0);
+    match st.lyrics_status {
+        LyricsStatus::Off => {}
+        LyricsStatus::Loading => ui.text(tr("Finding lyrics…"), a, 12.5, 400, c.dim),
+        LyricsStatus::Missing => ui.text(tr("No lyrics found"), a, 12.5, 400, c.dim),
+        LyricsStatus::Failed => ui.text(tr("Lyrics unavailable"), a, 12.5, 400, c.dim),
+        LyricsStatus::Ready => {
+            let Some(data) = &st.lyrics else { return };
+            if data.instrumental {
+                ui.text(tr("Instrumental"), a, 12.5, 400, c.dim);
+            } else if !data.synced.is_empty() {
+                let now = st.track.as_ref().map_or(0.0, |t| t.now());
+                let current = data.synced.iter().rposition(|(at, _)| *at <= now).unwrap_or(0);
+                if current > 0 {
+                    ui.text(&data.synced[current - 1].1, rect(a.x, a.y, a.w, 15.0), 11.0, 400, c.faint);
+                }
+                ui.text(&data.synced[current].1, rect(a.x, a.y + 17.0, a.w, 17.0), 13.0, 600, c.accent);
+                if let Some(next) = data.synced.get(current + 1) {
+                    ui.text(&next.1, rect(a.x, a.y + 35.0, a.w, 15.0), 11.0, 400, c.faint);
+                }
+            } else if let Some(plain) = &data.plain {
+                for (i, line) in plain.lines().filter(|line| !line.trim().is_empty()).take(3).enumerate() {
+                    ui.text(line.trim(), rect(a.x, a.y + i as f32 * 16.0, a.w, 15.0), 11.5, 400, c.dim);
+                }
+            }
+        }
     }
 }
 
@@ -251,7 +290,7 @@ fn timer(ui: &mut Ui, r: Rect) {
     ui.spot(a, tr("Set a timer"), 10.0, Act::Field(Field::Timer)).role = Role::Field;
     ui.p.icon(g::TIMER, a.cut_left(20.0), 15.0, c.dim);
     a.cut_left(6.0);
-    ui.edit(a, Field::Timer, tr("Timer: 1h 30â€¦"), 13.0);
+    ui.edit(a, Field::Timer, tr("Timer: 1h 30…"), 13.0);
 }
 
 fn rows(st: &State, t: Tab) -> usize {
