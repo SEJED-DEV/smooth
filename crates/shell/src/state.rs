@@ -100,6 +100,16 @@ pub enum Tab {
     Notes,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LyricsStatus {
+    #[default]
+    Off,
+    Loading,
+    Ready,
+    Missing,
+    Failed,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
@@ -175,6 +185,7 @@ pub enum Act {
     ShowDesktop,
     CloseWindow(isize),
     Media(os::media::Cmd),
+    Lyrics(bool),
     Timer(i64),
     Focus,
     TimerPause,
@@ -372,6 +383,8 @@ pub struct State {
     pub wanted: RefCell<HashSet<String>>,
 
     pub track: Option<os::media::Track>,
+    pub lyrics: Option<crate::jobs::Lyrics>,
+    pub lyrics_status: LyricsStatus,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
@@ -462,6 +475,8 @@ impl State {
             icons: Default::default(),
             wanted: Default::default(),
             track: None,
+            lyrics: None,
+            lyrics_status: LyricsStatus::Off,
             players: vec![],
             cover: None,
             levels: Default::default(),
