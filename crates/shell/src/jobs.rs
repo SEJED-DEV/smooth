@@ -24,6 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 pub enum Msg {
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
+    Lyrics(String, String, Result<Option<Lyrics>, String>),
     Players(Vec<os::media::Player>),
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
@@ -69,6 +70,13 @@ pub enum Msg {
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lyrics {
+    pub plain: Option<String>,
+    pub synced: Vec<(f64, String)>,
+    pub instrumental: bool,
 }
 
 /// A way back to the interface's thread, which it wakes up.
@@ -536,4 +544,93 @@ pub fn choose_icon(link: &Link, id: String) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });
+}
+
+
+/// Requests one track at a time, off the interface thread. LRCLIB asks clients to identify
+/// themselves and to leave a short gap between requests.
+static LYRICS_LOCK: Mutex<()> = Mutex::new(());
+
+pub fn lyrics(link: &Link, title: String, artist: String, duration: f64) {
+    let link = link.clone();
+    thread("lyrics", move || {
+        let _guard = LYRICS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let result = (|| {
+            let mut url = format!(
+                "https://lrclib.net/api/get?track_name={}&artist_name={}",
+                smooth_core::search::encode(&title),
+                smooth_core::search::encode(&artist),
+            );
+            if duration.is_finite() && (1.0..=3600.0).contains(&duration) {
+                url.push_str(&format!("&duration={}", duration.round() as u32));
+            }
+            match os::web::get(&url) {
+                Err(e) if os::web::missing(&e) => Ok(None),
+                Err(e) => Err(e.to_string()),
+                Ok(body) => {
+                    let value: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+                    let instrumental = value.get("instrumental").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                    let plain = value.get("plainLyrics").and_then(serde_json::Value::as_str)
+                        .map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+                    let synced = value.get("syncedLyrics").and_then(serde_json::Value::as_str)
+                        .map(parse_lrc).unwrap_or_default();
+                    if instrumental || plain.is_some() || !synced.is_empty() {
+                        Ok(Some(Lyrics { plain, synced, instrumental }))
+                    } else {
+                        Ok(None)
+                    }
+                }
+            }
+        })();
+        // Even a missing record is a completed request; do not immediately hit the service again.
+        std::thread::sleep(Duration::from_millis(300));
+        link.send(Msg::Lyrics(title, artist, result));
+    });
+}
+
+fn parse_lrc_time(value: &str) -> Option<f64> {
+    let (minutes, seconds) = value.split_once(':')?;
+    let minutes = minutes.parse::<f64>().ok()?;
+    let seconds = seconds.parse::<f64>().ok()?;
+    (minutes >= 0.0 && (0.0..60.0).contains(&seconds)).then_some(minutes * 60.0 + seconds)
+}
+
+fn parse_lrc(raw: &str) -> Vec<(f64, String)> {
+    let mut lines = Vec::new();
+    for line in raw.lines() {
+        let mut rest = line.trim();
+        let mut stamps = Vec::new();
+        while let Some(after) = rest.strip_prefix('[') {
+            let Some((tag, tail)) = after.split_once(']') else { break };
+            if let Some(at) = parse_lrc_time(tag) {
+                stamps.push(at);
+            }
+            rest = tail;
+        }
+        let text = rest.trim();
+        if !text.is_empty() {
+            lines.extend(stamps.into_iter().map(|at| (at, text.to_owned())));
+        }
+    }
+    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+    lines
+}
+
+#[cfg(test)]
+mod lyrics_tests {
+    use super::*;
+
+    #[test]
+    fn parses_multiple_timestamps_and_sorts_lines() {
+        assert_eq!(
+            parse_lrc("[ar:Artist]\n[00:02.30]Second\n[00:01.20][00:01.80]First\n"),
+            vec![(1.2, "First".into()), (1.8, "First".into()), (2.3, "Second".into())]
+        );
+    }
+
+    #[test]
+    fn ignores_metadata_and_empty_lines() {
+        assert!(parse_lrc("[ar:Artist]\n[00:01.00]\n").is_empty());
+        assert_eq!(parse_lrc("[00:03.00]  Hello  "), vec![(3.0, "Hello".into())]);
+    }
 }
