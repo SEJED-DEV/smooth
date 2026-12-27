@@ -26,6 +26,26 @@ pub struct At {
 }
 
 impl App {
+    pub(crate) fn lookup_lyrics(&mut self) {
+        self.st.lyrics = None;
+        if !self.st.cfg.home.lyrics {
+            self.st.lyrics_status = LyricsStatus::Off;
+            self.dirty |= topic::MEDIA;
+            return;
+        }
+        let Some((title, artist, duration)) = self.st.track.as_ref()
+            .filter(|t| !t.title.trim().is_empty() && !t.artist.trim().is_empty())
+            .map(|t| (t.title.clone(), t.artist.clone(), t.duration))
+        else {
+            self.st.lyrics_status = LyricsStatus::Missing;
+            self.dirty |= topic::MEDIA;
+            return;
+        };
+        self.st.lyrics_status = LyricsStatus::Loading;
+        self.dirty |= topic::MEDIA;
+        jobs::lyrics(&self.link, title, artist, duration);
+    }
+
     pub fn show_desktop(&mut self) {
         self.close(false);
         if !taskbar::toggle_desktop() {
@@ -148,6 +168,16 @@ impl App {
                     }
                 }
                 let _ = self.to.media.send(c);
+            }
+            Act::Lyrics(on) => {
+                self.set(|c| c.home.lyrics = on);
+                if on {
+                    self.lookup_lyrics();
+                } else {
+                    self.st.lyrics = None;
+                    self.st.lyrics_status = LyricsStatus::Off;
+                    self.dirty |= topic::MEDIA;
+                }
             }
             Act::Timer(s) => self.timer(s, false),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
