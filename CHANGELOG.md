@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Unreleased
+
+### New
+
+- Optional lyrics in the home music card. Turn on "Show lyrics" under Settings → Home panel; synchronized lyrics follow playback, with plain lyrics as a fallback.
+
 ## 0.6.0
 
 ### New
